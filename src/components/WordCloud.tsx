@@ -32,17 +32,18 @@ export default function WordCloud({ words, max = 60 }: WordCloudProps) {
     <div className="word-cloud" data-testid="word-cloud">
       {shown.map(([word, count], i) => {
         const size = fontSize(count, lo, hi);
-        const opacity = 0.55 + 0.45 * ((count - lo) / Math.max(hi - lo, 1));
+        const opacity = 0.85 + 0.15 * ((count - lo) / Math.max(hi - lo, 1));
         return (
           <span
             key={word}
             className="word-cloud-item"
             data-testid="word-cloud-item"
             title={`${word}: ${count}`}
+            aria-label={`${word}: ${count}`}
             style={{
               fontSize: size,
               opacity,
-              color: `hsl(${HUES[i % HUES.length]}, 60%, 45%)`,
+              color: `hsl(${HUES[i % HUES.length]}, 60%, var(--word-lightness, 35%))`,
             }}
           >
             {word}

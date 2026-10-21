@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const invokeMock = vi.fn();
 const listenHandlers: Record<string, (e: { payload: unknown }) => void> = {};
@@ -25,6 +25,15 @@ beforeEach(() => {
 });
 
 describe("DanmakuPanel", () => {
+  it("synchronizes room connections started elsewhere and exposes reconnection state", async () => {
+    let rooms: number[] = [];
+    invokeMock.mockImplementation((cmd: string) => Promise.resolve(cmd === "danmaku_status" ? rooms : []));
+    render(<DanmakuPanel />);
+    rooms = [77];
+    await act(async () => listenHandlers["danmaku://status"]({ payload: { room_id: 77, connected: false, message: "3s 后重连 (第2次)" } }));
+    expect(screen.getByTestId("dm-connected")).toHaveTextContent("77");
+    expect(screen.getByTestId("dm-connected")).toHaveTextContent("重连");
+  });
   it("connects a room via the danmaku_connect command", async () => {
     invokeMock.mockResolvedValue([]);
     render(<DanmakuPanel />);
@@ -252,6 +261,17 @@ describe("DanmakuPanel", () => {
 });
 
 describe("RecorderPanel", () => {
+  it("explains why recording is disabled until an output directory is set", async () => {
+    invokeMock.mockResolvedValue([]);
+    render(<RecorderPanel />);
+    fireEvent.change(screen.getByTestId("rec-platform-url"), { target: { value: "https://www.youtube.com/watch?v=rFZHOHl-L8A" } });
+    expect(screen.getByTestId("rec-platform-start")).toBeDisabled();
+    expect(screen.getByText("请先在录制页设置输出目录")).toBeVisible();
+    fireEvent.change(screen.getByTestId("rec-dir"), { target: { value: "D:/recordings" } });
+    expect(screen.getByTestId("rec-platform-start")).toBeEnabled();
+    expect(screen.queryByText("请先在录制页设置输出目录")).not.toBeInTheDocument();
+  });
+
   it("starts monitoring with segmentation options", async () => {
     invokeMock.mockResolvedValue([]);
     render(<RecorderPanel />);
@@ -348,7 +368,7 @@ describe("OfflinePanel", () => {
 
     listenHandlers["job://progress"]({
       payload: {
-        job_id: "j",
+        job_id: call[1].options.job_id,
         stage: "Transcribe",
         fraction: 0.5,
         message: "语音识别",
@@ -362,7 +382,7 @@ describe("OfflinePanel", () => {
 
     listenHandlers["job://done"]({
       payload: {
-        job_id: "j",
+        job_id: call[1].options.job_id,
         ok: true,
         message: "done",
         transcript_segments: 12,

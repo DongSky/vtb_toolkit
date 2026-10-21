@@ -12,11 +12,11 @@ beforeEach(() => invokeMock.mockReset());
 
 describe("TtsControls", () => {
   it("hydrates status and toggles TTS", async () => {
-    let state = { enabled: false, paid_only: false };
+    let state = { supported: true, enabled: false, paid_only: false };
     invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
       if (cmd === "tts_status") return Promise.resolve(state);
       if (cmd === "tts_set") {
-        state = { enabled: Boolean(args!.enabled), paid_only: Boolean(args!.paidOnly) };
+        state = { supported: true, enabled: Boolean(args!.enabled), paid_only: Boolean(args!.paidOnly) };
         return Promise.resolve(state);
       }
       return Promise.resolve();
@@ -42,7 +42,7 @@ describe("TtsControls", () => {
   });
 
   it("paid-only is disabled until TTS is enabled", async () => {
-    invokeMock.mockResolvedValue({ enabled: false, paid_only: false });
+    invokeMock.mockResolvedValue({ supported: true, enabled: false, paid_only: false });
     render(<TtsControls />);
     await waitFor(() =>
       expect(screen.getByTestId("tts-paid-only")).toBeDisabled(),

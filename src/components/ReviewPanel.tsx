@@ -54,53 +54,66 @@ function fmt(ms: number): string {
 }
 
 /** Normalize an array to 0..1 (max-based). */
-function norm(v: number[] | null): number[] {
+export function norm(v: number[] | null): number[] {
   if (!v || v.length === 0) return [];
-  const max = Math.max(...v, 1e-9);
-  return v.map((x) => x / max);
+  const max = v.reduce((peak, x) => Number.isFinite(x) ? Math.max(peak, x) : peak, 1e-9);
+  return v.map((x) => Number.isFinite(x) ? Math.max(0, x) / max : 0);
 }
 
 export default function ReviewPanel() {
   const locale = useLocale();
   const [dir, setDir] = usePersisted("review.dir", "");
+  const [accurateCut, setAccurateCut] = usePersisted("review.accurateCut", true);
   const [data, setData] = useState<ReviewData | null>(null);
+  const [loadedDir, setLoadedDir] = useState("");
+  const [loading, setLoading] = useState(false);
+  const loadVersion = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<{ start: number; end: number } | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [report, setReport] = useState<Record<string, unknown> | null>(null);
   const [reportMsg, setReportMsg] = useState<string | null>(null);
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
   const [youtubeFile, setYoutubeFile] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState(false);
   const [timeline, setTimeline] = useState<TimelineData | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const dragStart = useRef<number | null>(null);
 
-  const load = async () => {
+  const load = async (requestedDir = dir) => {
+    const version = ++loadVersion.current;
+    setLoading(true);
     setError(null);
     setData(null);
     setSel(null);
     setPreview(null);
+    setCursor(null);
+    setTimeline(null);
+    setReport(null);
+    setReportMsg(null);
+    setUploadMsg(null);
+    setYoutubeFile(null);
+    setPreviewError(false);
     try {
-      setData(await invoke<ReviewData>("review_load", { dir }));
-      try {
-        setReport(
-          (await invoke<Record<string, unknown>>("stats_report", {
-            sessionDir: dir,
-          })) ?? null,
-        );
-      } catch {
-        setReport(null);
-      }
-      try {
-        setTimeline(await invoke<TimelineData>("marker_timeline", { dir }));
-      } catch {
-        setTimeline(null);
-      }
+      const next = await invoke<ReviewData>("review_load", { dir: requestedDir });
+      if (version !== loadVersion.current) return;
+      setLoadedDir(requestedDir);
+      setData(next);
+      const [stats, markers] = await Promise.allSettled([
+        invoke<Record<string, unknown>>("stats_report", { sessionDir: requestedDir }),
+        invoke<TimelineData>("marker_timeline", { dir: requestedDir }),
+      ]);
+      if (version !== loadVersion.current) return;
+      setReport(stats.status === "fulfilled" ? stats.value ?? null : null);
+      setTimeline(markers.status === "fulfilled" ? markers.value ?? null : null);
     } catch (e) {
-      setError(String(e));
+      if (version === loadVersion.current) setError(String(e));
+    } finally {
+      if (version === loadVersion.current) setLoading(false);
     }
   };
 
@@ -109,7 +122,7 @@ export default function ReviewPanel() {
     try {
       const r = await invoke<{ ok: boolean; output: string }>("biliup_upload", {
         file,
-        title: `【切片】${file.split("/").pop()}`,
+        title: `【切片】${file.split(/[\\/]/).pop()}`,
         tags: ["虚拟主播", "切片"],
       });
       setUploadMsg(r.ok ? "投稿成功" : `投稿失败: ${r.output.slice(0, 300)}`);
@@ -120,7 +133,7 @@ export default function ReviewPanel() {
 
   const exportReport = async () => {
     try {
-      const files = await invoke<string[]>("stats_export", { sessionDir: dir, locale });
+      const files = await invoke<string[]>("stats_export", { sessionDir: loadedDir, locale });
       setReportMsg(`已导出: ${files.join(", ")}`);
     } catch (e) {
       setReportMsg(String(e));
@@ -131,7 +144,7 @@ export default function ReviewPanel() {
   useEffect(() => {
     const canvas = canvasRef.current;
     const curve = data?.signals;
-    if (!canvas || !curve) return;
+    if (!canvas || !curve || !Number.isFinite(curve.total_ms) || curve.total_ms <= 0) return;
     const ctx = canvas.getContext?.("2d");
     if (!ctx) return;
     const W = canvas.width;
@@ -152,7 +165,7 @@ export default function ReviewPanel() {
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       values.forEach((v, i) => {
-        const x = ((i + 0.5) / values.length) * W;
+        const x = (Math.min((i + 0.5) * curve.window_ms, curve.total_ms) / curve.total_ms) * W;
         const y = H - v * (H - 4) - 2;
         i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
       });
@@ -196,41 +209,62 @@ export default function ReviewPanel() {
       const x1 = (sel.end / curve.total_ms) * W;
       ctx.fillRect(Math.min(x0, x1), 0, Math.abs(x1 - x0), H);
     }
-  }, [data, sel, timeline]);
+    if (cursor != null) {
+      ctx.strokeStyle = "#a855f7";
+      ctx.lineWidth = 2;
+      const x = Math.max(0, Math.min(1, cursor / curve.total_ms)) * W;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    }
+  }, [data, sel, timeline, cursor]);
 
   const posFromEvent = (e: React.MouseEvent): number | null => {
     const canvas = canvasRef.current;
     const curve = data?.signals;
-    if (!canvas || !curve) return null;
+    if (!canvas || !curve || !Number.isFinite(curve.total_ms) || curve.total_ms <= 0) return null;
     const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0) return null;
     const frac = (e.clientX - rect.left) / rect.width;
     return Math.round(Math.max(0, Math.min(1, frac)) * curve.total_ms);
   };
 
   const exportSel = async () => {
-    if (!sel || !data?.video) return;
+    if (!sel || !data?.video || exporting) return;
+    setExporting(true);
     setExportMsg(null);
     try {
       const out = await invoke<string>("clip_export", {
         input: data.video,
-        outputDir: `${dir}/clips`,
+        outputDir: `${loadedDir}/clips`,
         startMs: Math.min(sel.start, sel.end),
         endMs: Math.max(sel.start, sel.end),
+        reencode: accurateCut,
       });
       setExportMsg(`已导出: ${out}`);
-      load();
+      void load(loadedDir);
     } catch (e) {
       setExportMsg(`导出失败: ${e}`);
+    } finally {
+      setExporting(false);
     }
   };
 
   // Built-in preview player: play a recording/clip in-app via the asset
   // protocol (no external player round-trip).
   const openPreview = (path: string) => {
+    setPreviewError(false);
     setPreview((prev) => {
       const src = convertFileSrc(path);
       return prev === src ? null : src;
     });
+  };
+
+  const seek = (ms: number) => {
+    setCursor(ms);
+    if (data?.video) {
+      setPreviewError(false);
+      setPreview(convertFileSrc(data.video));
+      if (videoRef.current && preview === convertFileSrc(data.video)) videoRef.current.currentTime = ms / 1000;
+    }
   };
 
   // Clicking the timeline while the main video is open seeks the player.
@@ -244,7 +278,7 @@ export default function ReviewPanel() {
       videoRef.current.currentTime = cursor / 1000;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cursor]);
+  }, [cursor, preview, data?.video]);
 
   return (
     <div className="panel" data-testid="review-panel">
@@ -257,8 +291,8 @@ export default function ReviewPanel() {
           onChange={(e) => setDir(e.target.value)}
           style={{ flex: 1 }}
         />
-        <button data-testid="review-load" disabled={!dir} onClick={load}>
-          {t("加载")}{" "}</button>
+        <button data-testid="review-load" disabled={!dir.trim() || loading} onClick={() => void load()}>
+          {loading ? t("加载中…") : t("加载")}{" "}</button>
       </div>
       {error && (
         <div className="error" data-testid="review-error">
@@ -267,11 +301,14 @@ export default function ReviewPanel() {
       )}
       {data && (
         <>
-          {data.signals && <>
+          <p className="hint">{t("当前复盘目录：{0}", loadedDir)}</p>
+          {(!data.signals || data.signals.total_ms <= 0) && <p role="status">{t("尚无时间轴分析数据，请先运行离线处理；已有视频仍可预览。")}</p>}
+          {data.signals && data.signals.total_ms > 0 && <>
           <p className="login-note">
             {t("红=弹幕密度 蓝=音频能量 橙色块=检出高能片段 绿线=手动打点 橙线=自动打点 黄线=SC 紫线=舰长。点击查看时间点，拖选后可导出切片。")}{" "}</p>
           <canvas
             ref={canvasRef}
+            aria-label={t("弹幕密度与音频能量时间轴")}
             data-testid="review-canvas"
             width={880}
             height={140}
@@ -285,13 +322,20 @@ export default function ReviewPanel() {
               dragStart.current = null;
               if (start == null || end == null) return;
               if (Math.abs(end - start) < 500) {
-                setCursor(end);
+                seek(end);
                 setSel(null);
               } else {
                 setSel({ start, end });
               }
             }}
           />
+          <div className="timeline-scale"><span>0:00</span><span>{fmt(data.signals.total_ms / 2)}</span><span>{fmt(data.signals.total_ms)}</span></div>
+          <p className="login-note">{t("曲线分别按各自峰值归一化，用于定位变化，不能直接比较弹幕数量和音量。")}</p>
+          <label>{t("定位时间（秒）")} <input type="number" min={0} max={data.signals.total_ms / 1000} step={1} value={Math.round((cursor ?? 0) / 1000)} onChange={(e) => seek(Math.max(0, Math.min(data.signals!.total_ms, Number(e.target.value) * 1000)))} /></label>
+          <div className="form-row">
+            <label>{t("选区开始（秒）")} <input type="number" min={0} max={data.signals.total_ms / 1000} step={0.1} value={(sel?.start ?? 0) / 1000} onChange={(e) => setSel({ start: Math.max(0, Math.min(data.signals!.total_ms, Number(e.target.value) * 1000)), end: sel?.end ?? data.signals!.total_ms })} /></label>
+            <label>{t("选区结束（秒）")} <input type="number" min={0} max={data.signals.total_ms / 1000} step={0.1} value={(sel?.end ?? data.signals.total_ms) / 1000} onChange={(e) => setSel({ start: sel?.start ?? 0, end: Math.max(0, Math.min(data.signals!.total_ms, Number(e.target.value) * 1000)) })} /></label>
+          </div>
           <div className="form-row" data-testid="review-readout">
             {cursor != null && <span>{t("时间点:")}{" "}{fmt(cursor)}</span>}
             {sel && (
@@ -299,11 +343,13 @@ export default function ReviewPanel() {
                 <span data-testid="review-selection">
                   {t("选区:")}{" "}{fmt(Math.min(sel.start, sel.end))} - {fmt(Math.max(sel.start, sel.end))}
                 </span>
-                <button data-testid="review-export" disabled={!data.video} onClick={exportSel}>
-                  {t("导出选区切片")}{" "}</button>
+                <button data-testid="review-export" disabled={exporting || !data.video || sel.start === sel.end} onClick={exportSel}>
+                  {exporting ? t("正在导出切片…") : t("导出选区切片")}{" "}</button>
               </>
             )}
           </div>
+          <label><input type="checkbox" checked={accurateCut} onChange={(e) => setAccurateCut(e.target.checked)} />{t("精确切片（重编码，较慢）")}</label>
+          {!accurateCut && <p className="hint">{t("无损模式按关键帧切分，实际起点和时长可能与选区不同。")}</p>}
           </>}
           {exportMsg && <div data-testid="review-export-msg">{tm(exportMsg)}</div>}
           {data.video && (
@@ -339,9 +385,14 @@ export default function ReviewPanel() {
               data-testid="review-player"
               src={preview}
               controls
+              onError={() => setPreviewError(true)}
+              onLoadedMetadata={() => {
+                if (cursor != null && data.video && preview === convertFileSrc(data.video) && videoRef.current) videoRef.current.currentTime = cursor / 1000;
+              }}
               style={{ width: "100%", borderRadius: 6, background: "#000" }}
             />
           )}
+          {previewError && <p role="alert" className="error">{t("无法预览此视频。可尝试生成 720p 代理副本，或使用外部播放器检查文件。")}</p>}
           <h3>{t("高能片段（{0}）", data.highlights.length)}</h3>
           {(data.highlights.length > 0 ||
             (timeline?.markers.length ?? 0) > 0) && (
@@ -351,7 +402,7 @@ export default function ReviewPanel() {
                   data-testid="review-edl-export"
                   onClick={async () => {
                     try {
-                      const out = await invoke<string>("edl_export", { dir });
+                      const out = await invoke<string>("edl_export", { dir: loadedDir });
                       setExportMsg(sourceText("EDL 已导出: {0}", out));
                     } catch (e) {
                       setExportMsg(sourceText("EDL 导出失败: {0}", e));
@@ -364,7 +415,7 @@ export default function ReviewPanel() {
                 data-testid="review-ts-export"
                 onClick={async () => {
                   try {
-                    const out = await invoke<string>("timestamps_export", { dir });
+                    const out = await invoke<string>("timestamps_export", { dir: loadedDir });
                     setExportMsg(sourceText("时间戳清单已导出: {0}", out));
                   } catch (e) {
                     setExportMsg(sourceText("时间戳导出失败: {0}", e));
@@ -372,13 +423,13 @@ export default function ReviewPanel() {
                 }}
               >
                 {t("导出时间戳清单")}{" "}</button>
-              {data.highlights.length > 0 && (
+              {(data.highlights.length > 0 || (timeline?.markers.length ?? 0) > 0) && (
                 <>
                   <button
                     data-testid="review-fcpxml-export"
                     onClick={async () => {
                       try {
-                        const out = await invoke<string>("fcpxml_export", { dir });
+                        const out = await invoke<string>("fcpxml_export", { dir: loadedDir });
                         setExportMsg(sourceText("FCPXML 已导出: {0}", out));
                       } catch (e) {
                         setExportMsg(sourceText("FCPXML 导出失败: {0}", e));
@@ -388,9 +439,10 @@ export default function ReviewPanel() {
                     {t("导出 FCPXML (达芬奇/FCP)")}{" "}</button>
                   <button
                     data-testid="review-jianying-export"
+                    disabled={data.highlights.length === 0}
                     onClick={async () => {
                       try {
-                        const out = await invoke<string>("jianying_export", { dir });
+                        const out = await invoke<string>("jianying_export", { dir: loadedDir });
                         setExportMsg(sourceText("剪映草稿已导出: {0}（复制到剪映草稿目录）", out));
                       } catch (e) {
                         setExportMsg(sourceText("剪映导出失败: {0}", e));
@@ -404,7 +456,7 @@ export default function ReviewPanel() {
                       try {
                         const r = await invoke<{ dir: string; files: string[] }>(
                           "asset_bundle_export",
-                          { dir },
+                          { dir: loadedDir },
                         );
                         setExportMsg(sourceText("素材包已导出 ({0} 个文件): {1}", r.files.length, r.dir));
                       } catch (e) {
@@ -420,7 +472,7 @@ export default function ReviewPanel() {
           <ul data-testid="review-highlights">
             {data.highlights.map((h, i) => (
               <li key={i}>
-                [{fmt(h.start_ms)}-{fmt(h.end_ms)}{t("] 分数")}{" "}{h.score.toFixed(2)} — {h.title ?? h.reason}
+                <button className="timeline-link" onClick={() => seek(h.start_ms)}>[{fmt(h.start_ms)}-{fmt(h.end_ms)}{t("] 分数")}{" "}{h.score.toFixed(2)} — {h.title ?? h.reason}</button>
               </li>
             ))}
           </ul>
@@ -447,12 +499,8 @@ export default function ReviewPanel() {
                   ]
                     .sort((a, b) => a.at_ms - b.at_ms)
                     .map((item, i) => (
-                      <li
-                        key={i}
-                        style={{ cursor: "pointer", fontSize: 13 }}
-                        onClick={() => setCursor(item.at_ms)}
-                      >
-                        [{fmt(item.at_ms)}] {item.label}
+                      <li key={i}>
+                        <button className="timeline-link" onClick={() => seek(item.at_ms)}>[{fmt(item.at_ms)}] {item.label}</button>
                       </li>
                     ))}
                 </ul>
@@ -494,7 +542,7 @@ export default function ReviewPanel() {
           )}
           {youtubeFile && <><YoutubeUpload key={youtubeFile} file={youtubeFile} /><button onClick={() => setYoutubeFile(null)}>{t("关闭投稿表单")}</button></>}
           {uploadMsg && <div data-testid="upload-msg">{tm(uploadMsg)}</div>}
-          <CoverPanel dir={dir} />
+          <CoverPanel key={loadedDir} dir={loadedDir} />
           <h3>{t("已有切片（{0}）", data.clips.length)}</h3>
           <ul>
             {data.clips.map((c) => (

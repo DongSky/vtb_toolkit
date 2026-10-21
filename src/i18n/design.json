@@ -1,0 +1,162 @@
+{
+  "工作区导航": [
+    "Workspace navigation",
+    "ワークスペースナビゲーション"
+  ],
+  "直播现场": [
+    "LIVE WORKSPACE",
+    "ライブ配信"
+  ],
+  "录播制作": [
+    "POST-PRODUCTION",
+    "動画制作"
+  ],
+  "偏好": [
+    "PREFERENCES",
+    "環境設定"
+  ],
+  "专注创作，留住精彩。": [
+    "Create. Capture. Keep.",
+    "創作に集中、瞬間を記録。"
+  ],
+  "创作工作台": [
+    "Workspace",
+    "ワークスペース"
+  ],
+  "切换浅色模式": [
+    "Switch to light mode",
+    "ライトモードに切り替え"
+  ],
+  "切换深色模式": [
+    "Switch to dark mode",
+    "ダークモードに切り替え"
+  ],
+  "收藏直播间，让每一场直播井然有序。": [
+    "Your favorite channels, all in one place.",
+    "お気に入りの配信を、一か所で管理。"
+  ],
+  "弹幕工作台": [
+    "Live chat",
+    "チャットワークスペース"
+  ],
+  "连接观众，留住每一个值得回应的瞬间。": [
+    "Stay close to your audience. Never miss a moment.",
+    "視聴者とつながり、大切な瞬間を見逃さない。"
+  ],
+  "录制中心": [
+    "Recording studio",
+    "録画センター"
+  ],
+  "从开播到结束，安心保存每一场内容。": [
+    "Capture every broadcast, from start to finish.",
+    "配信の始まりから終わりまで、安心して記録。"
+  ],
+  "让每一句表达，都被清楚理解。": [
+    "Make every word accessible.",
+    "すべての言葉を、わかりやすく。"
+  ],
+  "OBS 输出": [
+    "OBS output",
+    "OBS 出力"
+  ],
+  "把评论与字幕，融入你的直播画面。": [
+    "Bring chat and captions into your stream.",
+    "コメントと字幕を配信画面に。"
+  ],
+  "离线制作": [
+    "Post-production",
+    "オフライン制作"
+  ],
+  "从一场录播，到字幕、翻译与精彩切片。": [
+    "Turn recordings into captions, translations and highlights.",
+    "録画から字幕、翻訳、ハイライトへ。"
+  ],
+  "录播复盘": [
+    "Recording review",
+    "録画レビュー"
+  ],
+  "沿着时间轴，找到值得留下的高光。": [
+    "Find the moments worth keeping on your timeline.",
+    "タイムラインから、残したい瞬間を見つける。"
+  ],
+  "热词词典": [
+    "Vocabulary",
+    "用語辞典"
+  ],
+  "记住人名、专有名词和你们之间的梗。": [
+    "Names, terms and the inside jokes that matter.",
+    "人名、専門用語、みんなのネタを覚える。"
+  ],
+  "账号管理": [
+    "Accounts",
+    "アカウント管理"
+  ],
+  "管理直播平台的登录与投稿授权。": [
+    "Manage platform sign-ins and upload permissions.",
+    "配信サービスのログインと投稿認証を管理。"
+  ],
+  "工作台设置": [
+    "Workspace settings",
+    "ワークスペース設定"
+  ],
+  "为你的创作流程，配置合适的 AI 服务。": [
+    "Configure AI services for your creative workflow.",
+    "創作の流れに合った AI サービスを設定。"
+  ],
+  "输入房间号，连接直播间弹幕。": [
+    "Connect to live chat with a room ID.",
+    "ルーム ID を入力してチャットに接続。"
+  ],
+  "输入频道名，汇聚更多平台的声音。": [
+    "Add a channel to bring its conversation here.",
+    "チャンネル名を入力して会話を集約。"
+  ],
+  "实时消息": [
+    "Live messages",
+    "リアルタイムメッセージ"
+  ],
+  "最近 {0} 条": [
+    "Latest {0} messages",
+    "直近 {0} 件"
+  ],
+  "直播工具": [
+    "Stream tools",
+    "配信ツール"
+  ],
+  "记录精彩时刻": [
+    "Mark a moment",
+    "見どころをマーク"
+  ],
+  "让对话从这里开始": [
+    "The conversation starts here",
+    "ここから会話が始まる"
+  ],
+  "你的直播收藏夹": [
+    "Your channel collection",
+    "お気に入りの配信"
+  ],
+  "个监听任务": [
+    "watching tasks",
+    "件の監視タスク"
+  ],
+  "开播后自动录制": [
+    "Record automatically when live",
+    "配信開始時に自動録画"
+  ],
+  "存储与保留": [
+    "Storage & retention",
+    "保存と保持"
+  ],
+  "运行日志": [
+    "Activity log",
+    "実行ログ"
+  ],
+  "字幕将在这里呈现": [
+    "Your captions will appear here",
+    "字幕はここに表示されます"
+  ],
+  "选择直播来源和模型，开始后查看原文与译文。": [
+    "Choose a live source and model to see captions and translations.",
+    "配信元とモデルを選択すると、原文と訳文を表示します。"
+  ]
+}

@@ -43,6 +43,7 @@ describe("SubtitlePanel", () => {
     fireEvent.click(screen.getByTestId("sub-start"));
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("live_subtitle_start", {
+        requestId: expect.any(String),
         options: {
           room_id: 77,
           model_path: "/m/ggml-small.bin",
@@ -97,5 +98,34 @@ describe("SubtitlePanel", () => {
         "model not found",
       ),
     );
+    expect(screen.getByTestId("sub-start")).toBeEnabled();
+    expect(screen.getByTestId("sub-start")).toHaveTextContent("开始");
+  });
+
+  it("shows the current startup stage and recovers after a timeout", async () => {
+    let rejectStart!: (error: string) => void;
+    invokeMock.mockImplementation((cmd: string) => cmd === "live_subtitle_start"
+      ? new Promise((_, reject) => { rejectStart = reject; })
+      : Promise.resolve(undefined));
+    render(<SubtitlePanel />);
+    fireEvent.change(screen.getByTestId("sub-room"), { target: { value: "77" } });
+    fireEvent.change(screen.getByTestId("sub-model"), { target: { value: "/m/ggml-small.bin" } });
+    fireEvent.click(screen.getByTestId("sub-start"));
+    await waitFor(() => expect(rejectStart).toBeDefined());
+    const requestId = invokeMock.mock.calls.find(([cmd]) => cmd === "live_subtitle_start")![1].requestId;
+    listenHandlers["subtitle://starting"]({ payload: { request_id: requestId, stage: "加载 Whisper 模型" } });
+    await waitFor(() => expect(screen.getByTestId("sub-start")).toHaveTextContent("加载 Whisper 模型"));
+    expect(screen.getByTestId("sub-start")).toBeDisabled();
+    rejectStart("加载 Whisper 模型超时，请检查网络或模型后重试");
+    await waitFor(() => expect(screen.getByTestId("sub-error")).toHaveTextContent("加载 Whisper 模型超时"));
+    expect(screen.getByTestId("sub-start")).toBeEnabled();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("shows audio failures from an active subtitle task", async () => {
+    render(<SubtitlePanel />);
+    await waitFor(() => expect(listenHandlers["subtitle://error"]).toBeDefined());
+    listenHandlers["subtitle://error"]({ payload: { room_key: "bilibili:77", message: "读取直播音频超时" } });
+    await waitFor(() => expect(screen.getByTestId("sub-error")).toHaveTextContent("读取直播音频超时"));
   });
 });

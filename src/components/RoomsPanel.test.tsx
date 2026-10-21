@@ -30,6 +30,47 @@ beforeEach(() => {
 });
 
 describe("RoomsPanel", () => {
+  it("stops tasks using their original short room identifier", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "config_load") return Promise.resolve({ "rooms.list": [1] });
+      if (cmd === "room_info") return Promise.resolve({
+        ...card(1), real_room_id: 5440,
+        recording: true, danmaku_connected: true,
+        recorder_room_id: 1, danmaku_room_id: 1,
+      });
+      return Promise.resolve();
+    });
+    render(<RoomsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "停止录制" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("recorder_stop", { roomId: 1 }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "断开弹幕" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "断开弹幕" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("danmaku_disconnect", { roomId: 1 }));
+  });
+
+  it("does not label failed room queries as offline and recovers on retry", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "config_load") return Promise.resolve({ "rooms.list": [991] });
+      if (cmd === "room_info") return Promise.reject("network timeout");
+      return Promise.resolve([]);
+    });
+    render(<RoomsPanel />);
+    await waitFor(() => expect(screen.getByTestId("room-991-status")).toHaveTextContent("状态未知"));
+    expect(screen.getByText(/network timeout/)).toBeInTheDocument();
+    invokeMock.mockImplementation((cmd: string) => cmd === "room_info" ? Promise.resolve(card(991)) : Promise.resolve([]));
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(screen.getByTestId("room-991-status")).toHaveTextContent("直播中"));
+    expect(screen.queryByText(/network timeout/)).not.toBeInTheDocument();
+  });
+
+  it("rejects invalid room identifiers", () => {
+    invokeMock.mockResolvedValue({});
+    render(<RoomsPanel />);
+    for (const value of ["-2", "1.5", "abc", "Infinity", " "]) {
+      fireEvent.change(screen.getByTestId("rooms-add-input"), { target: { value } });
+      expect(screen.getByTestId("rooms-add")).toBeDisabled();
+    }
+  });
   it("adds a room, fetches info, shows status", async () => {
     invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
       if (cmd === "config_load") return Promise.resolve({});

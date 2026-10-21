@@ -1,6 +1,7 @@
 import { getLocale } from "../i18n";
 import { t, useLocale } from "../i18n";
 import { useEffect, useRef } from "react";
+import Icon from "./Icon";
 import type { LiveEvent } from "../types";
 import type { DanmakuTheme } from "../themes";
 
@@ -168,6 +169,7 @@ export default function DanmakuList({
       data-testid="dm-list"
       style={theme.vars as React.CSSProperties}
     >
+      {shown.length === 0 && <div className="dm-empty"><span className="empty-illustration"><Icon name="danmaku" size={34} /></span><h3>{t("让对话从这里开始")}</h3><p>{t("暂无新评论。请先连接直播间；已连接时等待新的消息。")}</p><span className="empty-platforms">Bilibili · YouTube · Twitch</span></div>}
       {shown.map((ev, i) => (
         <DanmakuRow
           key={rowKey(ev, i)}

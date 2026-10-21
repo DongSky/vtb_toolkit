@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { RecorderEventPayload } from "../types";
 import NotifySettings from "./NotifySettings";
+import Icon from "./Icon";
 
 export default function RecorderPanel() {
   useLocale();
@@ -111,20 +112,30 @@ export default function RecorderPanel() {
   return (
     <div className="panel" data-testid="recorder-panel">
       <h2>{t("自动录制")}</h2>
-      <div className="form-row">
+      <div className="record-status"><Icon name="recorder" size={24} /><span><strong>{active.length + platformActive.length}</strong> {t("个监听任务")}</span><span>{t("开播后自动录制")}</span></div>
+      <p className="login-note">{t("输出目录与分段设置适用于所有平台。Bilibili 使用房间号，YouTube / Twitch 在下方填写直播链接。")}</p>
+      <div className="record-form">
+        <label>{t("Bilibili 房间号")}
         <input
+          aria-label={t("Bilibili 房间号")}
           data-testid="rec-room"
           placeholder={t("房间号")}
           value={roomId}
           onChange={(e) => setRoomId(e.target.value)}
         />
+        </label>
+        <label>{t("输出目录（所有平台共用）")}
         <input
+          aria-label={t("输出目录（所有平台共用）")}
           data-testid="rec-dir"
           placeholder={t("输出目录")}
           value={outputDir}
           onChange={(e) => setOutputDir(e.target.value)}
         />
+        </label>
+        <label>{t("分段方式")}
         <select
+          aria-label={t("分段方式")}
           data-testid="rec-segment-mode"
           value={segmentMode}
           onChange={(e) => setSegmentMode(e.target.value)}
@@ -133,20 +144,26 @@ export default function RecorderPanel() {
           <option value="duration">{t("按时长(秒)")}</option>
           <option value="size">{t("按大小(字节)")}</option>
         </select>
+        </label>
         {segmentMode !== "single" && (
+          <label>{t("分段数值")}
           <input
-            data-testid="rec-segment-value"
+            aria-label={t("分段数值")}
+          data-testid="rec-segment-value"
             value={segmentValue}
             onChange={(e) => setSegmentValue(e.target.value)}
           />
+          </label>
         )}
         <button
           data-testid="rec-start"
-          disabled={!roomId || !outputDir}
+          disabled={!roomId.trim() || !outputDir.trim()}
+          title={!outputDir.trim() ? t("请先在录制页设置输出目录") : !roomId.trim() ? t("房间号") : ""}
           onClick={start}
         >
           {t("开始监听")}{" "}</button>
       </div>
+      {!outputDir.trim() && <p className="hint">{t("请先在录制页设置输出目录")}</p>}
       {error && (
         <div className="error" data-testid="rec-error">
           {tm(error)}
@@ -159,8 +176,11 @@ export default function RecorderPanel() {
           </li>
         ))}
       </ul>
+      <section className="record-section">
+      <h3>YouTube / Twitch</h3>
       <div className="form-row" data-testid="rec-platform">
         <input
+          aria-label={t("YouTube / Twitch 直播链接")}
           data-testid="rec-platform-url"
           placeholder={t("YouTube/Twitch 直播 URL（需安装 yt-dlp）")}
           style={{ flex: 1 }}
@@ -169,7 +189,8 @@ export default function RecorderPanel() {
         />
         <button
           data-testid="rec-platform-start"
-          disabled={!platformUrl.trim() || !outputDir}
+          disabled={!platformUrl.trim() || !outputDir.trim()}
+          title={!outputDir.trim() ? t("请先在录制页设置输出目录") : ""}
           onClick={startPlatform}
         >
           {t("监听录制")}{" "}</button>
@@ -187,6 +208,9 @@ export default function RecorderPanel() {
           </span>
         ))}
       </div>
+      </section>
+      <section className="record-section">
+      <h3>{t("存储与保留")}</h3>
       <div className="form-row" data-testid="rec-retention">
         <span>{t("滚动清理（0=关闭）:")}</span>
         <label>
@@ -232,7 +256,9 @@ export default function RecorderPanel() {
           />
         </label>
       </div>
+      </section>
       <NotifySettings />
+      {log.length > 0 && <h3>{t("运行日志")}</h3>}
       <pre className="log" data-testid="rec-log">
         {log.map((entry) => (entry.prefix ?? "") + tm(entry.message)).join("\n")}
       </pre>

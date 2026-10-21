@@ -4,10 +4,12 @@ import ui from "./ui.json";
 import workflows from "./workflows.json";
 import native from "./native.json";
 import ai from "./ai.json";
+import audit from "./audit.json";
+import design from "./design.json";
 
 export const LOCALES = ["zh-CN", "en", "ja"] as const;
 export type Locale = typeof LOCALES[number];
-export const messages: Record<string, readonly string[]> = { ...ui, ...workflows, ...native, ...ai };
+export const messages: Record<string, readonly string[]> = { ...ui, ...workflows, ...native, ...ai, ...audit, ...design };
 const storageKey = "vtb.locale";
 const subscribers = new Set<() => void>();
 const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;

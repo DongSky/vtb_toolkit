@@ -19,11 +19,13 @@ import { allThemes, loadCustomThemes, saveCustomThemes } from "../themes";
 import DanmakuList from "./DanmakuList";
 import ThemeEditor from "./ThemeEditor";
 import YoutubeRooms from "./YoutubeRooms";
+import TtsControls from "./TtsControls";
 
 export default function DanmakuPanel() {
   useLocale();
   const [roomId, setRoomId] = usePersisted("dm.room", "");
   const [connected, setConnected] = useState<number[]>([]);
+  const [connectionMessages, setConnectionMessages] = useState<Record<number, string>>({});
   const [events, setEvents] = useState<LiveEvent[]>([]);
   const [themes, setThemes] = useState<DanmakuTheme[]>(() => allThemes());
   const [themeId, setThemeId] = useState(themes[0].id);
@@ -57,6 +59,15 @@ export default function DanmakuPanel() {
   );
 
   useEffect(() => {
+    const refreshConnections = () => {
+      void invoke<number[]>("danmaku_status").then((v) => setConnected(Array.isArray(v) ? v : [])).catch(() => {});
+      void invoke<string[]>("twitch_status").then((v) => setTwitchConnected(Array.isArray(v) ? v : [])).catch(() => {});
+    };
+    const connectionTimer = setInterval(refreshConnections, 3000);
+    const unStatus = listen<{ room_id: number; message: string }>("danmaku://status", ({ payload }) => {
+      setConnectionMessages((prev) => ({ ...prev, [payload.room_id]: payload.message }));
+      refreshConnections();
+    });
     const un = listen<LiveEvent>("danmaku://event", (e) =>
       setEvents((prev) => [...prev.filter((old) => !e.payload.source?.message_id || old.source?.message_id !== e.payload.source.message_id || roomKey(old) !== roomKey(e.payload)).slice(-499), e.payload]),
     );
@@ -132,6 +143,8 @@ export default function DanmakuPanel() {
       },
     );
     return () => {
+      clearInterval(connectionTimer);
+      void unStatus.then((f) => f());
       un.then((f) => f());
       unDelete.then((f) => f());
       unPlatform.then((f) => f());
@@ -284,10 +297,11 @@ export default function DanmakuPanel() {
   };
 
   return (
-    <div className="panel" data-testid="danmaku-panel">
-      <h2>{t("弹幕 / 直播评论")}</h2>
+    <div className="danmaku-workspace" data-testid="danmaku-panel">
+      <div className="source-grid">
       <YoutubeRooms compact />
-      <h3>Bilibili</h3>
+      <section className="source-card source-bilibili">
+      <h3><span className="platform-dot" />Bilibili</h3>
       <div className="form-row">
         <input
           data-testid="dm-room"
@@ -297,21 +311,11 @@ export default function DanmakuPanel() {
         />
         <button data-testid="dm-connect" disabled={!roomId} onClick={connect}>
           {t("连接")}{" "}</button>
-        <select
-          data-testid="dm-theme-select"
-          value={themeId}
-          onChange={(e) => setThemeId(e.target.value)}
-        >
-          {themes.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.id.startsWith("builtin:") ? translate(t.name) : t.name}
-            </option>
-          ))}
-        </select>
-        <button data-testid="dm-edit-theme" onClick={() => setEditing(!editing)}>
-          {editing ? t("关闭编辑器") : t("编辑主题")}
-        </button>
       </div>
+      <p className="hint">{t("输入房间号，连接直播间弹幕。")}</p>
+      </section>
+      <section className="source-card source-twitch">
+      <h3><span className="platform-dot" />Twitch</h3>
       <div className="form-row">
         <input
           data-testid="dm-twitch-channel"
@@ -332,7 +336,39 @@ export default function DanmakuPanel() {
           </span>
         ))}
       </div>
-      <div className="form-row">
+      <p className="hint">{t("输入频道名，汇聚更多平台的声音。")}</p>
+      </section>
+      </div>
+      <div className="chat-workspace">
+      <section className="message-stage">
+        <div className="section-heading"><h2>{t("实时消息")}</h2><span className="count-badge">{t("最近 {0} 条", events.length)}</span></div>
+        <div className="message-toolbar">
+        <select
+          data-testid="dm-theme-select"
+          value={themeId}
+          onChange={(e) => setThemeId(e.target.value)}
+        >
+          {themes.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.id.startsWith("builtin:") ? translate(t.name) : t.name}
+            </option>
+          ))}
+        </select>
+        <button data-testid="dm-edit-theme" onClick={() => setEditing(!editing)}>
+          {editing ? t("关闭编辑器") : t("编辑主题")}
+        </button>
+        </div>
+      <DanmakuList
+        events={events}
+        theme={theme}
+        translations={translations}
+        notes={notes}
+        onUserClick={editNote}
+      />
+      </section>
+      <aside className="chat-tools">
+      <div className="section-heading"><h2>{t("直播工具")}</h2></div>
+      <div className="tool-section form-row">
         <label data-testid="dm-translate-label">
           {t("自动翻译")}{" "}<select
             data-testid="dm-translate-target"
@@ -354,7 +390,8 @@ export default function DanmakuPanel() {
           {showCtrl ? t("收起场控") : t("场控")}
         </button>
       </div>
-      <div className="form-row">
+      <div className="tool-section form-row">
+        <h3>{t("记录精彩时刻")}</h3>
         <select aria-label={t("打点录制会话")} value={markerRooms.includes(markerTarget) ? markerTarget : markerRooms.length === 1 ? markerRooms[0] : ""} onChange={(e) => setMarkerTarget(e.target.value)}>
           <option value="">{t("选择录制会话")}</option>
           {markerRooms.map((key) => <option key={key} value={key}>{key}</option>)}
@@ -482,18 +519,15 @@ export default function DanmakuPanel() {
         {connected.map((id) => (
           <li key={id}>
             {t("房间")}{" "}{id}
+            {connectionMessages[id] && <span role="status"> · {tm(connectionMessages[id])} </span>}
             <button onClick={() => disconnect(id)}>{t("断开")}</button>
           </li>
         ))}
       </ul>
       {editing && <ThemeEditor theme={theme} onSave={saveTheme} />}
-      <DanmakuList
-        events={events}
-        theme={theme}
-        translations={translations}
-        notes={notes}
-        onUserClick={editNote}
-      />
+      <TtsControls />
+      </aside>
+      </div>
     </div>
   );
 }

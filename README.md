@@ -5,6 +5,8 @@
 界面支持 **简体中文 / English / 日本語**，顶部即时切换并自动保存。
 完整图文教程：[离线三语网页](docs/user-guide.html) · [中文](docs/user-guide.zh-CN.md) · [English](docs/user-guide.en.md) · [日本語](docs/user-guide.ja.md)。也可在软件顶部点击「使用教程」。
 
+最新检查：[功能与 UI 审计（2026-10-21）](docs/functional-ui-audit.md) · [主播与录播员辅助开发方案](docs/creator-assistance-plan.md)。历史 roadmap 的完成记录不等同于当前平台的全功能验收。
+
 ## 功能
 
 | 模块 | 说明 |

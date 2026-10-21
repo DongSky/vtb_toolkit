@@ -1,0 +1,122 @@
+{
+  "正在校验并加载模型，首次加载可能需要一些时间…": [
+    "Validating and loading the model. Initial loading may take a while…",
+    "モデルを検証して読み込み中です。初回は時間がかかる場合があります…"
+  ],
+  "自定义模型：{0}": [
+    "Custom model: {0}",
+    "カスタムモデル：{0}"
+  ],
+  "使用填写的本地模型；连接时会校验完整性。下方下载按钮仅用于默认模型目录。": [
+    "Using your local model; integrity is checked on connection. Download buttons use the default model folder.",
+    "指定のローカルモデルを使用し、接続時に整合性を確認します。ダウンロード先は既定のモデルフォルダーです。"
+  ],
+  "尚无时间轴分析数据，请先运行离线处理；已有视频仍可预览。": [
+    "No timeline analysis yet. Run offline processing; existing video can still be previewed.",
+    "タイムライン分析がありません。オフライン処理を実行してください。既存の動画はプレビューできます。"
+  ],
+  "弹幕密度与音频能量时间轴": [
+    "Chat density and audio energy timeline",
+    "コメント密度と音声エネルギーのタイムライン"
+  ],
+  "曲线分别按各自峰值归一化，用于定位变化，不能直接比较弹幕数量和音量。": [
+    "Each curve is normalized to its own peak. Compare changes over time, not chat counts against volume.",
+    "各曲線はそれぞれの最大値で正規化しています。コメント数と音量を直接比較することはできません。"
+  ],
+  "定位时间（秒）": [
+    "Seek time (seconds)",
+    "移動先（秒）"
+  ],
+  "暂无新评论。请先连接直播间；已连接时等待新的消息。": [
+    "No new chat yet. Connect a live stream, then wait for new messages.",
+    "新しいコメントはありません。配信に接続して新しいメッセージをお待ちください。"
+  ],
+  "当前系统尚不支持弹幕朗读": [
+    "Chat speech is not yet supported on this OS",
+    "この OS はコメント読み上げに未対応です"
+  ],
+  "Bilibili 房间号": [
+    "Bilibili room ID",
+    "Bilibili ルーム ID"
+  ],
+  "输出目录（所有平台共用）": [
+    "Output folder (all platforms)",
+    "出力先（全プラットフォーム共通）"
+  ],
+  "分段方式": [
+    "Segmentation",
+    "分割方法"
+  ],
+  "分段数值": [
+    "Segment limit",
+    "分割値"
+  ],
+  "YouTube / Twitch 直播链接": [
+    "YouTube / Twitch stream URL",
+    "YouTube / Twitch 配信 URL"
+  ],
+  "输出目录与分段设置适用于所有平台。Bilibili 使用房间号，YouTube / Twitch 在下方填写直播链接。": [
+    "Output and segment settings apply to all platforms. Use a room ID for Bilibili, or the stream URL below for YouTube / Twitch.",
+    "出力先と分割設定は全プラットフォーム共通です。Bilibili はルーム ID、YouTube / Twitch は下の配信 URL を使います。"
+  ],
+  "当前复盘目录：{0}": [
+    "Loaded review folder: {0}",
+    "読み込み済みフォルダー：{0}"
+  ],
+  "选区开始（秒）": [
+    "Selection start (seconds)",
+    "選択開始（秒）"
+  ],
+  "选区结束（秒）": [
+    "Selection end (seconds)",
+    "選択終了（秒）"
+  ],
+  "无法预览此视频。可尝试生成 720p 代理副本，或使用外部播放器检查文件。": [
+    "Unable to preview this video. Try a 720p proxy or check the file in an external player.",
+    "プレビューできません。720p プロキシを生成するか、外部プレイヤーでファイルを確認してください。"
+  ],
+  "Telegram Bot Token 和 Chat ID 必须同时填写": [
+    "Enter both the Telegram Bot Token and Chat ID.",
+    "Telegram Bot Token と Chat ID の両方を入力してください。"
+  ],
+  "Webhook 地址必须是有效的 HTTP 或 HTTPS URL": [
+    "Webhook addresses must be valid HTTP or HTTPS URLs.",
+    "Webhook には有効な HTTP または HTTPS URL を入力してください。"
+  ],
+  "状态未知": [
+    "Status unknown",
+    "状態不明"
+  ],
+  "刷新失败：{0}": [
+    "Refresh failed: {0}",
+    "更新失敗：{0}"
+  ],
+  "重试": [
+    "Retry",
+    "再試行"
+  ],
+  "加载中…": [
+    "Loading…",
+    "読み込み中…"
+  ],
+  "保存中…": [
+    "Saving…",
+    "保存中…"
+  ],
+  "精确切片（重编码，较慢）": [
+    "Accurate cuts (re-encode, slower)",
+    "正確に切り出す（再エンコード、低速）"
+  ],
+  "无损模式按关键帧切分，实际起点和时长可能与选区不同。": [
+    "Stream copy uses keyframes; the actual start and duration may differ from your selection.",
+    "無劣化モードはキーフレーム単位のため、開始位置や長さが選択範囲と異なる場合があります。"
+  ],
+  "正在导出切片…": [
+    "Exporting clip…",
+    "クリップを書き出し中…"
+  ],
+  "正在校验本地模型，大模型可能需要一些时间…": [
+    "Checking local models. Large models may take a while…",
+    "ローカルモデルを検証中です。大きなモデルには時間がかかる場合があります…"
+  ]
+}

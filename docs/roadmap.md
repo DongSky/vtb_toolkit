@@ -1,5 +1,7 @@
 # VTB Toolkit — 功能差距分析与下一阶段开发计划
 
+> 当前审计结果与验证边界见 [2026-10-21 功能与 UI 审计](functional-ui-audit.md)，新阶段排期见 [主播与录播员辅助开发方案](creator-assistance-plan.md)。本文下方保留历史规划与当时的完成记录，不能作为所有环境、账号与平台均通过验收的证明。
+
 > 基于 2026-07 竞品调研(弹幕姬 / blivechat / LAPLACE Chat / BililiveRecorder / blrec / DDTV / Holodex / bilive / Opus Clip)与真实直播间(320、24158116)调试结论。
 
 ## 一、与竞品的功能差距

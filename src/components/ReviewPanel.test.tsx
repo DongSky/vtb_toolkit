@@ -9,9 +9,56 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 import ReviewPanel from "./ReviewPanel";
 
-beforeEach(() => invokeMock.mockReset());
+beforeEach(() => {
+  invokeMock.mockReset();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+});
 
 describe("ReviewPanel", () => {
+  it("keeps exports bound to loaded data after editing the directory and seeks highlights", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "config_load") return Promise.resolve({});
+      if (cmd === "review_load") return Promise.resolve({
+        signals: { total_ms: 60000, window_ms: 10000, density: [1], audio: null },
+        highlights: [{ start_ms: 10000, end_ms: 20000, score: 1, reason: "名场面", title: null }],
+        video: "/original/video.mp4", clips: [],
+      });
+      if (cmd === "timestamps_export") return Promise.resolve("/original/timestamps.txt");
+      return Promise.resolve(null);
+    });
+    render(<ReviewPanel />);
+    fireEvent.change(screen.getByTestId("review-dir"), { target: { value: "/original" } });
+    fireEvent.click(screen.getByTestId("review-load"));
+    await screen.findByTestId("review-ts-export");
+    fireEvent.change(screen.getByTestId("review-dir"), { target: { value: "/other" } });
+    fireEvent.click(screen.getByTestId("review-ts-export"));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("timestamps_export", { dir: "/original" }));
+    fireEvent.click(screen.getByRole("button", { name: /名场面/ }));
+    const player = screen.getByTestId("review-player") as HTMLVideoElement;
+    fireEvent.loadedMetadata(player);
+    expect(player.currentTime).toBe(10);
+    fireEvent.change(screen.getByLabelText("选区开始（秒）"), { target: { value: "12" } });
+    fireEvent.change(screen.getByLabelText("选区结束（秒）"), { target: { value: "18" } });
+    fireEvent.click(screen.getByTestId("review-export"));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("clip_export", {
+      input: "/original/video.mp4", outputDir: "/original/clips", startMs: 12000, endMs: 18000, reencode: true,
+    }));
+  });
+
+  it("places short signal arrays at their real window times, not across the entire recording", async () => {
+    const ctx = { clearRect: vi.fn(), fillRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn() };
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    invokeMock.mockImplementation((cmd: string) => cmd === "review_load" ? Promise.resolve({
+      signals: { total_ms: 60000, window_ms: 10000, density: [1, 2], audio: null },
+      highlights: [], clips: [], video: null,
+    }) : Promise.resolve(null));
+    render(<ReviewPanel />);
+    fireEvent.change(screen.getByTestId("review-dir"), { target: { value: "/short" } });
+    fireEvent.click(screen.getByTestId("review-load"));
+    await waitFor(() => expect(ctx.moveTo).toHaveBeenCalled());
+    expect(ctx.moveTo.mock.calls[0][0]).toBeCloseTo(880 * 5000 / 60000);
+    expect(ctx.lineTo.mock.calls[0][0]).toBeCloseTo(880 * 15000 / 60000);
+  });
   it("loads analysis, shows highlights and stats report", async () => {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "config_load") return Promise.resolve({});

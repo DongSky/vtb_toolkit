@@ -68,13 +68,14 @@ export default function YoutubeRooms({ compact = false }: { compact?: boolean })
       if (compact) void action("youtube_call", { method: "connect", args: { input: url } });
     } catch (e) { setError(String(e)); }
   };
-  return <section data-testid="youtube-rooms">
-    <h3>YouTube</h3>
+  return <section className={compact ? "source-card source-youtube" : "platform-section"} data-testid="youtube-rooms">
+    <h3><span className="platform-dot" />YouTube</h3>
     <div className="form-row">
       <input aria-label={t("YouTube 直播或频道")} placeholder={t("直播链接、频道链接、@频道或视频 ID")} value={input} onChange={(e) => setInput(e.target.value)} style={{ flex: 1 }} />
       <button disabled={busy || !input.trim()} onClick={add}>{compact ? t("连接 YouTube") : t("添加频道 / 直播")}</button>
     </div>
     <p className="hint">{t("匿名读取公开直播评论；录制需要 yt-dlp 和 FFmpeg。频道链接会跟踪后续直播。")}</p>
+    {!compact && !outputDir.trim() && <p className="hint">{t("请先在录制页设置输出目录")}</p>}
     {!compact && <div className="room-grid">{rooms.map((url) => {
       const card = cards[url];
       const connection = connections.find((c) => c.video_id === card?.video_id);
@@ -87,7 +88,7 @@ export default function YoutubeRooms({ compact = false }: { compact?: boolean })
           <small>{url}</small>
           <div className="form-row">
             <button disabled={busy || (!uiConnected && !card?.chat_available)} onClick={() => action("youtube_call", { method: uiConnected ? "disconnect" : "connect", args: uiConnected ? { video_id: card?.video_id } : { input: url } })}>{uiConnected ? t("断开评论") : t("连接评论")}</button>
-            <button disabled={busy || (!outputDir && !recording.includes(url))} onClick={() => action(recording.includes(url) ? "platform_record_stop" : "platform_record_start", { id: url, outputDir, segmentMode, segmentValue: Number(segmentValue) })}>{recording.includes(url) ? t("停止监听录制") : t("监听录制")}</button>
+            <button title={!outputDir.trim() && !recording.includes(url) ? t("请先在录制页设置输出目录") : ""} disabled={busy || (!outputDir.trim() && !recording.includes(url))} onClick={() => action(recording.includes(url) ? "platform_record_stop" : "platform_record_start", { id: url, outputDir, segmentMode, segmentValue: Number(segmentValue) })}>{recording.includes(url) ? t("停止监听录制") : t("监听录制")}</button>
             <button disabled={busy} onClick={() => setRooms(rooms.filter((r) => r !== url))}>{t("移除收藏")}</button>
           </div>
         </div>

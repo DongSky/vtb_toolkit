@@ -1,5 +1,5 @@
 import { t, tm, useLocale } from "../i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePersisted } from "../hooks/usePersisted";
 import ModelPicker from "./ModelPicker";
 import LlmSettings from "./LlmSettings";
@@ -40,16 +40,22 @@ export default function OfflinePanel() {
   const [done, setDone] = useState<JobDonePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const activeJob = useRef<string | null>(null);
+  const listenersReady = useRef<Promise<unknown>>(Promise.resolve());
 
 
   useEffect(() => {
-    const unProgress = listen<JobProgressPayload>("job://progress", (e) =>
-      setProgress(e.payload),
-    );
+    const unProgress = listen<JobProgressPayload>("job://progress", (e) => {
+      if (e.payload.job_id === activeJob.current) setProgress(e.payload);
+    });
     const unDone = listen<JobDonePayload>("job://done", (e) => {
+      if (e.payload.job_id !== activeJob.current) return;
+      activeJob.current = null;
+      setProgress(null);
       setDone(e.payload);
       setRunning(false);
     });
+    listenersReady.current = Promise.all([unProgress, unDone]);
     return () => {
       unProgress.then((f) => f());
       unDone.then((f) => f());
@@ -57,14 +63,18 @@ export default function OfflinePanel() {
   }, []);
 
   const start = async () => {
+    if (activeJob.current) return;
+    const jobId = `job-${crypto.randomUUID()}`;
+    activeJob.current = jobId;
     setError(null);
     setDone(null);
     setProgress(null);
     try {
       setRunning(true);
+      await listenersReady.current;
       await invoke("offline_process", {
         options: {
-          job_id: `job-${Date.now()}`,
+          job_id: jobId,
           input,
           output_dir: outputDir,
           model_path: modelPath,
@@ -72,7 +82,7 @@ export default function OfflinePanel() {
           target_lang: targetLang,
           danmaku_log: danmakuLog || undefined,
           translate,
-          burn_subtitles: burnSubs,
+          burn_subtitles: translate && burnSubs,
           semantic_highlights: semanticHighlights,
           visual_highlights: visualHighlights,
           ai_pre_roll_secs: preRollSecs,
@@ -84,6 +94,7 @@ export default function OfflinePanel() {
         },
       });
     } catch (e) {
+      activeJob.current = null;
       setRunning(false);
       setError(String(e));
     }
@@ -92,20 +103,23 @@ export default function OfflinePanel() {
   return (
     <div className="panel" data-testid="offline-panel">
       <h2>{t("离线处理（字幕 / 翻译 / 切片）")}</h2>
-      <div className="form-col">
+      <fieldset className="form-col task-fields" disabled={running}>
         <input
+          aria-label={t("录播文件路径")}
           data-testid="off-input"
           placeholder={t("录播文件路径")}
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
         <input
+          aria-label={t("输出目录")}
           data-testid="off-output"
           placeholder={t("输出目录")}
           value={outputDir}
           onChange={(e) => setOutputDir(e.target.value)}
         />
         <input
+          aria-label={t("whisper 模型路径（ggml-*.bin）")}
           data-testid="off-model"
           placeholder={t("whisper 模型路径（ggml-*.bin）")}
           value={modelPath}
@@ -114,6 +128,7 @@ export default function OfflinePanel() {
         <ModelPicker value={modelPath} onChange={setModelPath} />
         <HotwordSelect value={hotwords} onChange={setHotwords} />
         <input
+          aria-label={t("弹幕日志 JSONL（可选，用于高能检测）")}
           data-testid="off-danmaku"
           placeholder={t("弹幕日志 JSONL（可选，用于高能检测）")}
           value={danmakuLog}
@@ -131,7 +146,8 @@ export default function OfflinePanel() {
           <input
             type="checkbox"
             data-testid="off-burnsubs"
-            checked={burnSubs}
+            checked={translate && burnSubs}
+            disabled={!translate}
             onChange={(e) => setBurnSubs(e.target.checked)}
           />
           {t("切片烧录双语字幕（需翻译，需带 libass 的 ffmpeg）")}{" "}</label>
@@ -208,12 +224,13 @@ export default function OfflinePanel() {
         <SpeechLanguageFields source={asrLang} target={targetLang} translating={translate} onSource={setAsrLang} onTarget={setTargetLang} />
         <button
           data-testid="off-start"
-          disabled={running || !input || !outputDir || !modelPath}
+          disabled={running || !input.trim() || !outputDir.trim() || !modelPath.trim()}
           onClick={start}
         >
           {running ? t("处理中…") : t("开始处理")}
         </button>
-      </div>
+      </fieldset>
+      {running && !progress && <p role="status">{t("正在校验并加载模型，首次加载可能需要一些时间…")}</p>}
 
       {error && (
         <div className="error" data-testid="off-error">
@@ -221,7 +238,8 @@ export default function OfflinePanel() {
         </div>
       )}
       {progress && (
-        <div className="progress" data-testid="off-progress">
+        <div className="progress" data-testid="off-progress" role="status">
+          <progress aria-label={tm(progress.stage)} max={1} value={progress.fraction == null ? undefined : Math.max(0, Math.min(1, progress.fraction))} />
           [{tm(progress.stage)}] {tm(progress.message)}
           {progress.fraction != null &&
             ` ${(progress.fraction * 100).toFixed(0)}%`}

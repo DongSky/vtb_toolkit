@@ -109,5 +109,16 @@
   "AnalyzeVisual": ["Visual analysis", "映像解析"],
   "RefineHighlights": ["Highlight review", "ハイライト確認"],
   "CutClips": ["Clip export", "切り抜き出力"],
-  "Done": ["Complete", "完了"]
+  "Done": ["Complete", "完了"],
+  "检查 FFmpeg": ["Checking FFmpeg", "FFmpeg を確認中"],
+  "解析直播地址": ["Resolving the live stream", "配信 URL を取得中"],
+  "加载 Whisper 模型": ["Loading the Whisper model", "Whisper モデルを読み込み中"],
+  "等待直播音频": ["Waiting for live audio", "配信音声を待機中"],
+  "读取直播音频": ["Reading live audio", "配信音声を読み込み中"],
+  "首次加载模型可能较慢；超时会显示具体失败步骤。": ["The first model load can take a while. A timeout will identify the failed step.", "初回のモデル読み込みには時間がかかる場合があります。タイムアウト時は失敗した手順を表示します。"],
+  "Whisper 模型文件不存在，请重新选择模型": ["Whisper model file not found. Please select the model again.", "Whisper モデルファイルが見つかりません。モデルを選び直してください。"],
+  "{0}超时，请检查网络或模型后重试": ["{0} timed out. Check the network or model and try again.", "{0}がタイムアウトしました。ネットワークまたはモデルを確認し、再試行してください。"],
+  "{0}失败：{1}": ["{0} failed: {1}", "{0}に失敗しました：{1}"],
+  "model error: {0} 模型校验失败，请等待下载完成或重新下载": ["Model {0} failed integrity verification. Wait for the download to finish or download it again.", "モデル {0} の整合性検証に失敗しました。ダウンロード完了を待つか、再ダウンロードしてください。"],
+  "model error: {0} 模型尚未下载完成或已损坏，请等待下载完成或重新下载": ["Model {0} is incomplete or damaged. Wait for the download to finish or download it again.", "モデル {0} は未完了または破損しています。ダウンロード完了を待つか、再ダウンロードしてください。"]
 }

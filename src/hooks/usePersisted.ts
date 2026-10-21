@@ -1,41 +1,47 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
-/**
- * useState that hydrates from the app settings file and writes back on
- * change (debounced). Falls back to plain state in browser dev where the
- * Tauri backend is absent.
- */
-export function usePersisted<T>(
-  key: string,
-  initial: T,
-): [T, (v: T) => void] {
-  const [value, setValue] = useState<T>(initial);
-  const hydrated = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+type Pending = { value: unknown; timer: ReturnType<typeof setTimeout> };
+const pending = new Map<string, Pending>();
+const subscribers = new Map<string, Set<(value: unknown) => void>>();
+let writes = Promise.resolve();
 
+/** Shared edits win over slow startup reads, including before hydration. */
+export function usePersisted<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(() => pending.has(key) ? pending.get(key)!.value as T : initial);
   useEffect(() => {
-    Promise.resolve(invoke<Record<string, unknown>>("config_load"))
+    let active = true;
+    let edited = pending.has(key);
+    const receive = (next: unknown) => { edited = true; setValue(next as T); };
+    const listeners = subscribers.get(key) ?? new Set();
+    subscribers.set(key, listeners);
+    listeners.add(receive);
+    if (pending.has(key)) receive(pending.get(key)!.value);
+    Promise.resolve().then(() => invoke<Record<string, unknown>>("config_load"))
       .then((cfg) => {
-        if (cfg && cfg[key] !== undefined && cfg[key] !== null) {
-          setValue(cfg[key] as T);
-        }
-        hydrated.current = true;
-      })
-      .catch(() => {
-        hydrated.current = true;
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+        if (active && !edited && cfg?.[key] != null) setValue(cfg[key] as T);
+      }).catch(() => { /* Browser development has no native settings backend. */ });
+    return () => {
+      active = false;
+      listeners.delete(receive);
+      if (!listeners.size) subscribers.delete(key);
+    };
   }, [key]);
 
-  const set = (v: T) => {
-    setValue(v);
-    if (!hydrated.current) return;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      Promise.resolve(invoke("config_set", { key, value: v })).catch(() => {});
-    }, 400);
+  const set = (next: T) => {
+    setValue(next);
+    subscribers.get(key)?.forEach((receive) => receive(next));
+    const previous = pending.get(key);
+    if (previous) clearTimeout(previous.timer);
+    const entry: Pending = { value: next, timer: setTimeout(() => {
+      // Serialize writes so older disk writes cannot win rapid edits.
+      writes = writes.catch(() => {}).then(async () => {
+        try { await invoke("config_set", { key, value: next }); }
+        catch (error) { console.warn("Unable to persist setting", key, error); }
+        finally { if (pending.get(key) === entry) pending.delete(key); }
+      });
+    }, 400) };
+    pending.set(key, entry);
   };
-
   return [value, set];
 }
