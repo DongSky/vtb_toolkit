@@ -5,6 +5,7 @@
 use crate::state::AppState;
 use std::process::Stdio;
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 use tokio::io::AsyncReadExt;
 use vtb_asr::streaming::{StreamingAsr, StreamingConfig};
@@ -13,6 +14,24 @@ use vtb_recorder::stream::{qn, StreamApi};
 use vtb_translate::{StreamerProfile, TranslateConfig, TranslatePipeline};
 
 pub const EVENT_SUBTITLE: &str = "subtitle://segment";
+
+async fn with_deadline<T>(
+    duration: Duration,
+    stage: &str,
+    work: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    tokio::time::timeout(duration, work)
+        .await
+        .map_err(|_| format!("{stage}超时，请检查网络或模型后重试"))?
+        .map_err(|e| format!("{stage}失败：{e}"))
+}
+
+fn progress(app: &AppHandle, request_id: &Option<String>, stage: &str) {
+    let _ = app.emit(
+        "subtitle://starting",
+        serde_json::json!({ "request_id": request_id, "stage": stage }),
+    );
+}
 
 #[derive(serde::Deserialize)]
 pub struct LiveSubtitleOptions {
@@ -58,48 +77,66 @@ pub async fn live_subtitle_start(
     app: AppHandle,
     state: State<'_, AppState>,
     options: LiveSubtitleOptions,
+    request_id: Option<String>,
 ) -> Result<String, String> {
     #[cfg(not(feature = "whisper"))]
     {
-        let _ = (&app, &state, &options);
+        let _ = (&app, &state, &options, &request_id);
         return Err("built without whisper support".into());
     }
 
     #[cfg(feature = "whisper")]
     {
+        let model_path = std::path::PathBuf::from(options.model_path.trim());
+        if !model_path.is_file() {
+            return Err("Whisper 模型文件不存在，请重新选择模型".into());
+        }
+        progress(&app, &request_id, "检查 FFmpeg");
+        with_deadline(Duration::from_secs(5), "检查 FFmpeg", async {
+            vtb_recorder::FfmpegRecorder::default()
+                .probe()
+                .await
+                .map_err(|e| e.to_string())
+        })
+        .await?;
         let room_id = options.room_id;
         let http = reqwest::Client::builder()
             .user_agent("Mozilla/5.0")
             .timeout(std::time::Duration::from_secs(30))
             .build()
             .map_err(|e| e.to_string())?;
-        let (room_key, stream) = if let Some(url) = &options.source_url {
-            let info = super::youtube::request(
-                &app,
-                "info",
-                serde_json::json!({"input":url,"fresh":true}),
-            )
-            .await?;
-            if info["live"] != true {
-                return Err("该频道当前没有直播".into());
-            }
-            let video = info["video_id"].as_str().ok_or("无法确定正在直播的视频")?;
-            let url = format!("https://www.youtube.com/watch?v={video}");
-            let stream = vtb_recorder::platform::platform_for(&url, http, qn::FLUENT)
-                .resolve(&url)
-                .await
-                .map_err(|e| e.to_string())?;
-            (format!("youtube:{video}"), stream)
-        } else {
-            if room_id == 0 {
-                return Err("请输入 Bilibili 房间号或 YouTube 链接".into());
-            }
-            let resolver = BiliResolver::new(StreamApi::new(http), qn::FLUENT);
-            (
-                format!("bilibili:{room_id}"),
-                resolver.resolve(room_id).await.map_err(|e| e.to_string())?,
-            )
-        };
+        progress(&app, &request_id, "解析直播地址");
+        let (room_key, stream) = with_deadline(Duration::from_secs(75), "解析直播地址", async {
+            let resolved = if let Some(url) = &options.source_url {
+                let info = super::youtube::request(
+                    &app,
+                    "info",
+                    serde_json::json!({"input":url,"fresh":true}),
+                )
+                .await?;
+                if info["live"] != true {
+                    return Err("该频道当前没有直播".into());
+                }
+                let video = info["video_id"].as_str().ok_or("无法确定正在直播的视频")?;
+                let url = format!("https://www.youtube.com/watch?v={video}");
+                let stream = vtb_recorder::platform::platform_for(&url, http, qn::FLUENT)
+                    .resolve(&url)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                (format!("youtube:{video}"), stream)
+            } else {
+                if room_id == 0 {
+                    return Err("请输入 Bilibili 房间号或 YouTube 链接".into());
+                }
+                let resolver = BiliResolver::new(StreamApi::new(http), qn::FLUENT);
+                (
+                    format!("bilibili:{room_id}"),
+                    resolver.resolve(room_id).await.map_err(|e| e.to_string())?,
+                )
+            };
+            Ok(resolved)
+        })
+        .await?;
         if state
             .subtitles
             .lock()
@@ -117,9 +154,13 @@ pub async fn live_subtitle_start(
         };
         let (hotword_prompt, hotword_glossary) =
             super::hotwords::load_for_processing(&app, &options.hotword_tables);
-        let mut engine_raw =
-            vtb_asr::engine::WhisperEngine::new(std::path::Path::new(&options.model_path), lang)
-                .map_err(|e| e.to_string())?;
+        progress(&app, &request_id, "加载 Whisper 模型");
+        let mut engine_raw = with_deadline(Duration::from_secs(120), "加载 Whisper 模型", async {
+            vtb_asr::engine::WhisperEngine::load(model_path, lang)
+                .await
+                .map_err(|e| e.to_string())
+        })
+        .await?;
         if let Some(p) = &hotword_prompt {
             engine_raw = engine_raw.with_initial_prompt(p.clone());
         }
@@ -168,8 +209,10 @@ pub async fn live_subtitle_start(
         for (k, v) in audio_headers {
             headers.push_str(&format!("{k}: {v}\r\n"));
         }
-        let mut cmd = tokio::process::Command::new("ffmpeg");
+        progress(&app, &request_id, "等待直播音频");
+        let mut cmd = tokio::process::Command::new(vtb_recorder::FfmpegRecorder::default().binary);
         cmd.args(["-hide_banner", "-loglevel", "error"]);
+        cmd.args(["-rw_timeout", "15000000"]);
         if let Some(ua) = &stream.user_agent {
             cmd.args(["-user_agent", ua]);
         }
@@ -185,6 +228,12 @@ pub async fn live_subtitle_start(
         cmd.creation_flags(0x08000000);
         let mut child = cmd.spawn().map_err(|e| format!("spawn ffmpeg: {e}"))?;
         let mut stdout = child.stdout.take().ok_or("no ffmpeg stdout")?;
+        // Do not report a successful connection until FFmpeg produces audio.
+        let mut buf = vec![0u8; 16000];
+        with_deadline(Duration::from_secs(30), "等待直播音频", async {
+            stdout.read_exact(&mut buf).await.map_err(|e| e.to_string())
+        })
+        .await?;
 
         let app2 = app.clone();
         let publisher = state.overlay_publisher.clone();
@@ -194,9 +243,18 @@ pub async fn live_subtitle_start(
             let mut asr = StreamingAsr::new(engine, StreamingConfig::default());
             let mut translator = translator;
             // 0.5 s of s16le @16k = 16000 bytes.
-            let mut buf = vec![0u8; 16000];
+            let mut first_chunk = true;
             loop {
-                match stdout.read_exact(&mut buf).await {
+                let read = if first_chunk {
+                    first_chunk = false;
+                    Ok(buf.len())
+                } else {
+                    with_deadline(Duration::from_secs(30), "读取直播音频", async {
+                        stdout.read_exact(&mut buf).await.map_err(|e| e.to_string())
+                    })
+                    .await
+                };
+                match read {
                     Ok(_) => {
                         let pcm: Vec<f32> = buf
                             .chunks_exact(2)
@@ -232,7 +290,15 @@ pub async fn live_subtitle_start(
                             );
                         }
                     }
-                    Err(_) => break, // stream ended
+                    Err(message) => {
+                        let _ = app2.emit(
+                            "subtitle://error",
+                            serde_json::json!({
+                                "room_key": task_key, "message": message,
+                            }),
+                        );
+                        break;
+                    }
                 }
             }
             for seg in asr.finish().await {
@@ -268,6 +334,39 @@ pub async fn live_subtitle_start(
         }
         subs.insert(room_key.clone(), task);
         Ok(room_key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn stalled_startup_returns_the_failed_stage() {
+        let result = with_deadline(
+            Duration::from_millis(10),
+            "解析直播地址",
+            std::future::pending::<Result<(), String>>(),
+        )
+        .await;
+        assert!(result.unwrap_err().contains("解析直播地址超时"));
+    }
+
+    #[tokio::test]
+    async fn startup_preserves_errors_and_success() {
+        let result = with_deadline(Duration::from_secs(1), "加载 Whisper 模型", async {
+            Err::<(), _>("invalid model".into())
+        })
+        .await;
+        assert_eq!(result.unwrap_err(), "加载 Whisper 模型失败：invalid model");
+        assert_eq!(
+            with_deadline(Duration::from_secs(1), "加载 Whisper 模型", async {
+                Ok(42)
+            })
+            .await
+            .unwrap(),
+            42
+        );
     }
 }
 

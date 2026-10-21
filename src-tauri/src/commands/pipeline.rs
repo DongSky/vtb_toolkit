@@ -154,7 +154,8 @@ pub async fn offline_process(
     {
         let job_id = options.job_id.clone();
         {
-            let jobs = state.jobs.lock().unwrap();
+            let mut jobs = state.jobs.lock().unwrap();
+            jobs.retain(|_, handle| !handle.is_finished());
             if jobs.get(&job_id).map(|h| !h.is_finished()).unwrap_or(false) {
                 return Err(format!("job {job_id} already running"));
             }
@@ -207,7 +208,8 @@ pub async fn offline_process(
         let (hotword_prompt, hotword_glossary) =
             super::hotwords::load_for_processing(&app, &options.hotword_tables);
         let mut engine_raw =
-            vtb_asr::engine::WhisperEngine::new(std::path::Path::new(&options.model_path), lang)
+            vtb_asr::engine::WhisperEngine::load(PathBuf::from(&options.model_path), lang)
+                .await
                 .map_err(|e| e.to_string())?;
         if let Some(p) = &hotword_prompt {
             tracing::info!("ASR 热词表 prompt: {p}");

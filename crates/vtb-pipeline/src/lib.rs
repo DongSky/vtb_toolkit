@@ -2,6 +2,7 @@
 //! highlights, clips.
 
 pub mod ai_clips;
+pub mod artifacts;
 pub mod danmaku_log;
 pub mod danmaku_xml;
 pub mod energy;

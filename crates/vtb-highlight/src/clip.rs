@@ -112,7 +112,14 @@ pub fn build_clip_args(
 
 /// File name for a highlight clip: `clip_<start>s-<end>s.mp4`.
 pub fn clip_filename(h: &Highlight) -> String {
-    format!("clip_{}s-{}s.mp4", h.start_ms / 1000, h.end_ms / 1000)
+    fn seconds(ms: u64) -> String {
+        if ms % 1000 == 0 {
+            (ms / 1000).to_string()
+        } else {
+            format!("{}.{:03}", ms / 1000, ms % 1000)
+        }
+    }
+    format!("clip_{}s-{}s.mp4", seconds(h.start_ms), seconds(h.end_ms))
 }
 
 /// Whether this ffmpeg build has the `subtitles` filter (needs libass —
@@ -238,6 +245,11 @@ mod tests {
             title: None,
         };
         assert_eq!(clip_filename(&h), "clip_65s-125s.mp4");
+        let mut precise = h.clone();
+        precise.start_ms += 100;
+        precise.end_ms += 200;
+        assert_eq!(clip_filename(&precise), "clip_65.100s-125.200s.mp4");
+        assert_ne!(clip_filename(&h), clip_filename(&precise));
     }
 
     #[tokio::test]

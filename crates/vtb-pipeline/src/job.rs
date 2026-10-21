@@ -236,6 +236,7 @@ impl OfflineJob {
         let pcm =
             vtb_asr::audio::extract_audio_ffmpeg(&self.config.ffmpeg, &self.config.input).await?;
         let total_ms = (pcm.len() as u64 * 1000) / vtb_asr::SAMPLE_RATE as u64;
+        crate::artifacts::AnalysisSource::write(&self.config.output_dir, &self.config.input)?;
 
         // 2. Transcribe.
         self.report(Stage::Transcribe, None, "语音识别").await;
@@ -655,6 +656,12 @@ mod tests {
         // Transcript produced and persisted.
         assert!(!out.transcript.is_empty(), "expected VAD utterances");
         assert!(dir.path().join("out/transcript.json").exists());
+        assert_eq!(
+            crate::artifacts::AnalysisSource::read(&dir.path().join("out"))
+                .unwrap()
+                .source_video,
+            video
+        );
         // SRT exists and is non-empty.
         let srt = std::fs::read_to_string(dir.path().join("out/subtitles.srt")).unwrap();
         assert!(srt.contains("-->"));

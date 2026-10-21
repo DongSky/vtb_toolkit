@@ -38,10 +38,14 @@ fn marker_points(dir: &Path) -> Vec<(u64, String)> {
     mk::to_offsets(&ms, start)
         .into_iter()
         .map(|m| {
-            let label = m.marker.note.clone().unwrap_or_else(|| match m.marker.kind {
-                mk::MarkerKind::Auto => "自动打点".into(),
-                mk::MarkerKind::Manual => "打点".into(),
-            });
+            let label = m
+                .marker
+                .note
+                .clone()
+                .unwrap_or_else(|| match m.marker.kind {
+                    mk::MarkerKind::Auto => "自动打点".into(),
+                    mk::MarkerKind::Manual => "打点".into(),
+                });
             (m.at_ms, format!("打点: {label}"))
         })
         .collect()
@@ -57,11 +61,17 @@ pub async fn fcpxml_export(dir: String) -> Result<String, String> {
     if highlights.is_empty() && markers.is_empty() {
         return Err("没有可导出的高能片段或打点".into());
     }
-    let source =
-        discover_source_video(&dir).ok_or("找不到源录播文件")?;
+    let source = discover_source_video(&dir).ok_or("找不到源录播文件")?;
     let total = total_ms(&dir)
         .or_else(|| highlights.iter().map(|h| h.end_ms).max())
         .unwrap_or(0)
+        .max(
+            markers
+                .iter()
+                .map(|(ms, _)| ms.saturating_add(1000))
+                .max()
+                .unwrap_or(0),
+        )
         .max(1000);
     let title = dir
         .parent()
@@ -113,7 +123,7 @@ pub async fn jianying_export(dir: String) -> Result<String, String> {
     Ok(draft.to_string_lossy().into_owned())
 }
 
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 pub struct BundleResult {
     pub dir: String,
     pub files: Vec<String>,
@@ -132,17 +142,16 @@ pub async fn asset_bundle_export(dir: String) -> Result<BundleResult, String> {
     std::fs::create_dir_all(&bundle).map_err(|e| e.to_string())?;
     let mut files = Vec::new();
 
-    let copy_into = |src: &Path, files: &mut Vec<String>| {
+    let copy_into = |src: &Path, files: &mut Vec<String>| -> Result<(), String> {
         if !src.exists() {
-            return;
+            return Ok(());
         }
         if let Some(name) = src.file_name() {
             let dst = bundle.join(name);
-            match std::fs::copy(src, &dst) {
-                Ok(_) => files.push(dst.to_string_lossy().into_owned()),
-                Err(e) => tracing::warn!("bundle copy {src:?} failed: {e}"),
-            }
+            std::fs::copy(src, &dst).map_err(|e| format!("素材复制失败 {}: {e}", src.display()))?;
+            files.push(dst.to_string_lossy().into_owned());
         }
+        Ok(())
     };
 
     // Subtitles + danmaku + timestamps (regenerate the list fresh).
@@ -152,14 +161,14 @@ pub async fn asset_bundle_export(dir: String) -> Result<BundleResult, String> {
         "subtitles.bilingual.ass",
         "danmaku.xml",
     ] {
-        copy_into(&dir.join(name), &mut files);
+        copy_into(&dir.join(name), &mut files)?;
     }
     // Timestamp list: prefer a freshly exported one.
     let ts = dir.join("timestamps.txt");
-    if !ts.exists() {
-        let _ = super::markers::timestamps_export(dir.to_string_lossy().into_owned()).await;
+    if !read_highlights(&dir).is_empty() || !marker_points(&dir).is_empty() {
+        super::markers::timestamps_export(dir.to_string_lossy().into_owned()).await?;
     }
-    copy_into(&ts, &mut files);
+    copy_into(&ts, &mut files)?;
 
     // Clips → 素材包/clips/.
     let clips_src = dir.join("clips");
@@ -172,9 +181,9 @@ pub async fn asset_bundle_export(dir: String) -> Result<BundleResult, String> {
                 if p.is_file() {
                     if let Some(name) = p.file_name() {
                         let dst = clips_dst.join(name);
-                        if std::fs::copy(&p, &dst).is_ok() {
-                            files.push(dst.to_string_lossy().into_owned());
-                        }
+                        std::fs::copy(&p, &dst)
+                            .map_err(|e| format!("素材复制失败 {}: {e}", p.display()))?;
+                        files.push(dst.to_string_lossy().into_owned());
                     }
                 }
             }
@@ -191,9 +200,9 @@ pub async fn asset_bundle_export(dir: String) -> Result<BundleResult, String> {
                 if p.is_file() {
                     if let Some(name) = p.file_name() {
                         let dst = cover_dst.join(name);
-                        if std::fs::copy(&p, &dst).is_ok() {
-                            files.push(dst.to_string_lossy().into_owned());
-                        }
+                        std::fs::copy(&p, &dst)
+                            .map_err(|e| format!("素材复制失败 {}: {e}", p.display()))?;
+                        files.push(dst.to_string_lossy().into_owned());
                     }
                 }
             }
@@ -222,10 +231,20 @@ pub async fn proxy_generate(input: String) -> Result<String, String> {
         .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
         .arg(&input)
         .args([
-            "-vf", "scale=-2:720",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
-            "-c:a", "aac", "-b:a", "128k",
-            "-movflags", "+faststart",
+            "-vf",
+            "scale=-2:720",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "26",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-movflags",
+            "+faststart",
         ])
         .arg(&out)
         .status()
@@ -312,6 +331,30 @@ mod tests {
         assert!(r.dir.ends_with("素材包"));
         assert!(r.files.iter().any(|f| f.ends_with("subtitles.srt")));
         assert!(r.files.iter().any(|f| f.ends_with("a.mp4")));
+    }
+
+    #[tokio::test]
+    async fn bundle_reports_copy_failures_instead_of_partial_success() {
+        let root = tempfile::tempdir().unwrap();
+        write_analysis(root.path());
+        std::fs::write(root.path().join("subtitles.srt"), b"subtitle").unwrap();
+        std::fs::create_dir_all(root.path().join("素材包/subtitles.srt")).unwrap();
+        assert!(
+            asset_bundle_export(root.path().to_string_lossy().into_owned())
+                .await
+                .unwrap_err()
+                .contains("素材复制失败")
+        );
+    }
+
+    #[tokio::test]
+    async fn bundle_supports_subtitles_without_highlights() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("subtitles.srt"), b"subtitle").unwrap();
+        let result = asset_bundle_export(root.path().to_string_lossy().into_owned())
+            .await
+            .unwrap();
+        assert_eq!(result.files.len(), 1);
     }
 
     #[tokio::test]

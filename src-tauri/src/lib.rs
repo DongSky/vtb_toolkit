@@ -35,8 +35,6 @@ pub fn run() {
         // streamer is in OBS/game, the clipper in their editor).
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_shortcuts(["CmdOrCtrl+Shift+M"])
-                .expect("valid marker shortcut")
                 .with_handler(|app, _shortcut, event| {
                     use tauri::Manager;
                     if event.state() != tauri_plugin_global_shortcut::ShortcutState::Pressed {
@@ -50,6 +48,15 @@ pub fn run() {
                 })
                 .build(),
         )
+        .setup(|app| {
+            use tauri_plugin_global_shortcut::GlobalShortcutExt;
+            // A second instance (or another app using this shortcut) must not
+            // prevent model diagnostics or other desktop features from opening.
+            if let Err(error) = app.global_shortcut().register("CmdOrCtrl+Shift+M") {
+                tracing::warn!("marker shortcut unavailable: {error}");
+            }
+            Ok(())
+        })
         .manage({
             let state = AppState::default();
             // Restore login from the OS keychain at startup.

@@ -4,11 +4,21 @@ use std::path::{Path, PathBuf};
 
 /// Whether the biliup CLI is on PATH (or at a custom path).
 pub fn biliup_available(binary: &Path) -> bool {
+    fn exists(path: &Path) -> bool {
+        if path.is_file() {
+            return true;
+        }
+        #[cfg(windows)]
+        if path.extension().is_none() && path.with_extension("exe").is_file() {
+            return true;
+        }
+        false
+    }
     if binary.components().count() > 1 {
-        return binary.exists();
+        return exists(binary);
     }
     std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).any(|d| d.join(binary).exists()))
+        .map(|p| std::env::split_paths(&p).any(|d| exists(&d.join(binary))))
         .unwrap_or(false)
 }
 
@@ -100,6 +110,15 @@ pub async fn biliup_status() -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_executable_extension_is_resolved() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("biliup.exe"), b"test").unwrap();
+        assert!(biliup_available(&dir.path().join("biliup")));
+        assert!(!biliup_available(&dir.path().join("missing")));
+    }
 
     #[test]
     fn upload_args_built_correctly() {

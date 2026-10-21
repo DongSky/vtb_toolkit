@@ -25,13 +25,41 @@ pub fn free_space(path: &Path) -> std::io::Result<u64> {
     Ok((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
 }
 
-/// Non-unix: no statvfs available. Report "infinite" free space so the
-/// supervisor's low-disk check never fires on platforms where we cannot
-/// actually measure it — recording proceeds unguarded rather than being
-/// stopped by a probe we can't perform.
-#[cfg(not(unix))]
+/// Query available space for the current Windows user, including quota limits.
+#[cfg(windows)]
+pub fn free_space(path: &Path) -> std::io::Result<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if wide.contains(&0) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "path contains NUL",
+        ));
+    }
+    let wide: Vec<u16> = wide.into_iter().chain(std::iter::once(0)).collect();
+    let mut available = 0u64;
+    // SAFETY: path is NUL-terminated UTF-16; the output pointer is valid for this call.
+    let result = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut available,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    if result == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(available)
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn free_space(_path: &Path) -> std::io::Result<u64> {
-    Ok(u64::MAX)
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "disk space probing is unavailable",
+    ))
 }
 
 #[cfg(test)]
@@ -43,5 +71,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let free = free_space(dir.path()).expect("statvfs must succeed");
         assert!(free > 0, "tempdir filesystem should have free space");
+        assert_ne!(
+            free,
+            u64::MAX,
+            "must query the actual disk, not return a sentinel"
+        );
+    }
+
+    #[test]
+    fn nonexistent_path_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(free_space(&dir.path().join("missing")).is_err());
     }
 }

@@ -182,6 +182,9 @@ pub struct TimelineEvent {
 /// the layout is `<session>/out/` next to `<session>/danmaku.jsonl`, but
 /// accept the session dir itself too.
 fn session_dir_of(dir: &Path) -> Option<PathBuf> {
+    if dir.join(vtb_pipeline::artifacts::MANIFEST).exists() {
+        return vtb_pipeline::artifacts::AnalysisSource::read(dir)?.session_dir;
+    }
     if dir.join("danmaku.jsonl").exists() || dir.join("markers.jsonl").exists() {
         return Some(dir.to_path_buf());
     }

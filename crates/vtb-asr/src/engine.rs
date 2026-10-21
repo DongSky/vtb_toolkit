@@ -27,8 +27,7 @@ mod whisper_impl {
     use std::path::Path;
     use std::sync::Mutex;
     use whisper_rs::{
-        FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters,
-        WhisperState,
+        FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState,
     };
 
     /// Local whisper.cpp engine. Multilingual ggml models handle zh/en/ja.
@@ -43,6 +42,24 @@ mod whisper_impl {
     }
 
     impl WhisperEngine {
+        /// Loading a model performs blocking disk IO and native initialization.
+        /// Keep it off the async runtime, including when the caller times out.
+        pub async fn load(
+            model_path: std::path::PathBuf,
+            language: Option<String>,
+        ) -> Result<Self> {
+            static LOADING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+            let permit = LOADING
+                .try_acquire()
+                .map_err(|_| AsrError::Model("Whisper 模型仍在加载，请稍后重试".into()))?;
+            tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                Self::new(&model_path, language)
+            })
+            .await
+            .map_err(|e| AsrError::Model(format!("load task: {e}")))?
+        }
+
         /// Set the vocabulary prompt (builder style).
         pub fn with_initial_prompt(mut self, prompt: impl Into<String>) -> Self {
             let p = prompt.into();
@@ -51,13 +68,19 @@ mod whisper_impl {
         }
 
         pub fn new(model_path: &Path, language: Option<String>) -> Result<Self> {
+            crate::models::validate_model(model_path)?;
             let ctx = WhisperContext::new_with_params(
                 model_path
                     .to_str()
                     .ok_or_else(|| AsrError::Config("model path not utf-8".into()))?,
                 WhisperContextParameters::default(),
             )
-            .map_err(|e| AsrError::Model(format!("load: {e}")))?;
+            .map_err(|e| {
+                AsrError::Model(format!(
+                    "无法加载模型 {}：{e} 请检查模型格式和可用内存",
+                    model_path.display()
+                ))
+            })?;
             let state = ctx
                 .create_state()
                 .map_err(|e| AsrError::Model(format!("state: {e}")))?;
@@ -122,9 +145,8 @@ mod whisper_impl {
                     }
                 }
             }
-            let lang_id =
-                whisper_rs::get_lang_str(state.full_lang_id_from_state().unwrap_or(-1))
-                    .map(str::to_string);
+            let lang_id = whisper_rs::get_lang_str(state.full_lang_id_from_state().unwrap_or(-1))
+                .map(str::to_string);
             Ok(Recognition {
                 text: text.trim().to_string(),
                 lang: lang_id,

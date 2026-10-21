@@ -27,12 +27,14 @@ pub fn should_speak(ev: &LiveEvent, paid_only: bool) -> Option<String> {
             }
             Some(format!("{}说：{}", d.username, outside.trim()))
         }
-        LiveEvent::SuperChat(sc) => {
-            Some(format!("{}的{}元留言：{}", sc.username, sc.price as i64, sc.text))
-        }
-        LiveEvent::Gift(g) if g.total_price >= 1.0 => {
-            Some(format!("感谢{}投喂{}个{}", g.username, g.count, g.gift_name))
-        }
+        LiveEvent::SuperChat(sc) => Some(format!(
+            "{}的{}元留言：{}",
+            sc.username, sc.price as i64, sc.text
+        )),
+        LiveEvent::Gift(g) if g.total_price >= 1.0 => Some(format!(
+            "感谢{}投喂{}个{}",
+            g.username, g.count, g.gift_name
+        )),
         LiveEvent::GuardBuy(g) => Some(format!("感谢{}开通舰长", g.username)),
         _ => None,
     }
@@ -64,6 +66,7 @@ pub fn spawn_tts_worker() -> tokio::sync::mpsc::Sender<String> {
 
 #[derive(serde::Serialize)]
 pub struct TtsStatus {
+    pub supported: bool,
     pub enabled: bool,
     pub paid_only: bool,
 }
@@ -74,14 +77,22 @@ pub async fn tts_set(
     enabled: bool,
     paid_only: bool,
 ) -> Result<TtsStatus, String> {
+    if enabled && !cfg!(target_os = "macos") {
+        return Err("当前系统尚不支持弹幕朗读".into());
+    }
     state.tts_enabled.store(enabled, Ordering::Relaxed);
     state.tts_paid_only.store(paid_only, Ordering::Relaxed);
-    Ok(TtsStatus { enabled, paid_only })
+    Ok(TtsStatus {
+        supported: cfg!(target_os = "macos"),
+        enabled,
+        paid_only,
+    })
 }
 
 #[tauri::command]
 pub async fn tts_status(state: State<'_, AppState>) -> Result<TtsStatus, String> {
     Ok(TtsStatus {
+        supported: cfg!(target_os = "macos"),
         enabled: state.tts_enabled.load(Ordering::Relaxed),
         paid_only: state.tts_paid_only.load(Ordering::Relaxed),
     })

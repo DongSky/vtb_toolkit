@@ -13,7 +13,9 @@ struct ModelProgress {
 
 #[tauri::command]
 pub async fn asr_models() -> Result<Vec<vtb_asr::models::ModelStatus>, String> {
-    Ok(vtb_asr::models::list_models())
+    tokio::task::spawn_blocking(vtb_asr::models::list_models)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

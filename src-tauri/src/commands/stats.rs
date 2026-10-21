@@ -13,7 +13,10 @@ pub async fn stats_report(
     let db = vtb_stats::StatsDb::open(&db_path).map_err(|e| e.to_string())?;
 
     let path = std::path::PathBuf::from(&session_dir);
-    let dir = if path.file_name().is_some_and(|n| n == "out") {
+    let source = vtb_pipeline::artifacts::AnalysisSource::read(&path);
+    let dir = if let Some(dir) = source.as_ref().and_then(|s| s.session_dir.as_deref()) {
+        dir
+    } else if path.file_name().is_some_and(|n| n == "out") {
         path.parent().unwrap_or(&path)
     } else {
         &path

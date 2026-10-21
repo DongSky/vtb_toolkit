@@ -5214,6 +5214,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
@@ -5378,6 +5379,7 @@ dependencies = [
  "tokio",
  "tracing",
  "vtb-common",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -239,8 +239,11 @@ impl FfmpegRecorder {
 
     /// Verify the ffmpeg binary is invocable.
     pub async fn probe(&self) -> Result<String> {
-        let out = tokio::process::Command::new(&self.binary)
-            .arg("-version")
+        let mut cmd = tokio::process::Command::new(&self.binary);
+        cmd.arg("-version").kill_on_drop(true);
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
+        let out = cmd
             .output()
             .await
             .map_err(|_| RecorderError::FfmpegMissing)?;
